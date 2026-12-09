@@ -1,0 +1,62 @@
+# 配りの手順の雛形（新しい公開 repo に置く唯一の物）。ページは commit しない。運営者の PC が、出力を 1 つの tar.gz にして
+# 非公開の下書きのリリースに添付し、この手順を起こす。仕事は 2 つに分ける：
+#   pack  ＝ 下書きの添付を 1 つ取って展開し、成果物にする所まで（contents の書きだけ。下書きのリリースは、書きの権限が無いと見えない）。
+#   deploy＝ 1 つ目を待ち、成果物を配るだけ（pages の書きと id-token の書きだけ。リリースにも repo の物にも触らない）。
+# 上の段の権限は空で、仕事ごとに要る物だけを持たせる。repo の名前・独自ドメイン・アカウントの名前は、ここに書かない
+# （設定の画面と tools/pages_send.py の引数で渡す）。控えは 1 日で消える。
+name: pages-deploy
+run-name: pages-${{ inputs.nonce }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: draft release holding the single attachment
+        required: true
+        type: string
+      nonce:
+        description: marker the sender uses to find this run
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: pages-deploy
+  cancel-in-progress: false
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Take the single attachment and unpack it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -eu
+          mkdir in out
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.tar.gz' --dir in
+          test "$(ls in | wc -l)" = 1
+          tar -xzf in/*.tar.gz -C out
+          test -d out/site
+      - name: Pack only the site folder
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: out/site
+          retention-days: 1
+  deploy:
+    needs: pack
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
